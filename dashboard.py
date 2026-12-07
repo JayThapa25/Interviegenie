@@ -1,9 +1,12 @@
 
 import sqlite3
+import html
 import streamlit as st
 
 DB_PATH = "database/interviewgenie.db"
 
+
+# ---------------- DATABASE FUNCTIONS ----------------
 
 def get_dashboard_stats(user_id):
 
@@ -38,15 +41,26 @@ def get_dashboard_stats(user_id):
 
     average_score = cursor.fetchone()[0]
 
+    # Count evaluated answers
+    cursor.execute("""
+        SELECT COUNT(e.evaluation_id)
+        FROM evaluations e
+        JOIN answers a ON e.answer_id = a.answer_id
+        JOIN questions q ON a.question_id = q.question_id
+        JOIN interviews i ON q.interview_id = i.interview_id
+        WHERE i.user_id = ?
+    """, (user_id,))
+
+    evaluated_answers = cursor.fetchone()[0]
+
     conn.close()
 
-    return total_interviews, average_score
+    return total_interviews, average_score, evaluated_answers
 
 
 def get_recent_interviews(user_id):
 
     conn = sqlite3.connect(DB_PATH)
-
     cursor = conn.cursor()
 
     cursor.execute("""
@@ -70,48 +84,181 @@ def get_recent_interviews(user_id):
     """, (user_id,))
 
     interviews = cursor.fetchall()
-
     conn.close()
 
     return interviews
 
 
+# ---------------- DASHBOARD UI ----------------
+
 def show_dashboard(user):
 
-    st.title("📊 Dashboard")
+    # Custom styling
+    st.markdown("""
+        <style>
+        .dashboard-welcome {
+            padding: 28px 30px;
+            border-radius: 16px;
+            background: linear-gradient(115deg, #24164b, #432477, #58349b);
+            border: 1px solid #6847a8;
+            margin-bottom: 25px;
+        }
 
-    st.write(f"Welcome back, **{user['name']}**!")
+        .dashboard-welcome h2 {
+            color: white;
+            margin: 0 0 8px 0;
+            font-size: 27px;
+        }
 
-    total, average = get_dashboard_stats(user["user_id"])
+        .dashboard-welcome p {
+            color: #ded3f7;
+            margin: 0;
+            font-size: 14px;
+        }
 
-    # Dashboard metrics
-    col1, col2 = st.columns(2)
+        .metric-card {
+            background: #191923;
+            border: 1px solid #343444;
+            border-radius: 14px;
+            padding: 20px;
+            min-height: 125px;
+        }
 
-    with col1:
-        st.metric("Completed Interviews", total)
+        .metric-label {
+            color: #aaaabd;
+            font-size: 13px;
+            margin-bottom: 12px;
+        }
 
-    with col2:
-        score = f"{average:.1f}/10" if average is not None else "N/A"
-        st.metric("Average Score", score)
+        .metric-value {
+            color: #ffffff;
+            font-size: 29px;
+            font-weight: 700;
+        }
 
-    st.divider()
+        .metric-icon {
+            font-size: 20px;
+            margin-bottom: 10px;
+        }
+
+        .section-heading {
+            font-size: 21px;
+            font-weight: 650;
+            margin-top: 25px;
+            margin-bottom: 5px;
+        }
+
+        .section-description {
+            color: #a5a5b5;
+            font-size: 13px;
+            margin-bottom: 15px;
+        }
+
+        .interview-role {
+            font-size: 16px;
+            font-weight: 650;
+            color: #ffffff;
+        }
+
+        .interview-detail {
+            font-size: 12px;
+            color: #a5a5b5;
+            margin-top: 5px;
+        }
+
+        .interview-score {
+            color: #c5a4ff;
+            font-size: 21px;
+            font-weight: 700;
+            text-align: right;
+        }
+
+        .interview-status {
+            color: #9e9eae;
+            font-size: 12px;
+            text-align: right;
+        }
+        </style>
+    """, unsafe_allow_html=True)
+
+    # Welcome banner
+    safe_name = html.escape(str(user.get("name", "User")))
+
+    st.markdown(f"""
+        <div class="dashboard-welcome">
+            <h2>Welcome back, {safe_name} 👋</h2>
+            <p>Ready to improve your interview skills?
+            Track your progress and practice with your AI interview coach.</p>
+        </div>
+    """, unsafe_allow_html=True)
+
+    # Fetch statistics
+    total, average, evaluated = get_dashboard_stats(user["user_id"])
+
+    score = f"{average:.1f}/10" if average is not None else "N/A"
+
+    # Statistics cards
+    col1, col2, col3 = st.columns(3)
+
+    metrics = [
+        (col1, "🎯", "Completed Interviews", str(total)),
+        (col2, "⭐", "Average Score", score),
+        (col3, "📝", "Questions Evaluated", str(evaluated))
+    ]
+
+    for column, icon, label, value in metrics:
+        with column:
+            st.markdown(f"""
+                <div class="metric-card">
+                    <div class="metric-icon">{icon}</div>
+                    <div class="metric-label">{label}</div>
+                    <div class="metric-value">{value}</div>
+                </div>
+            """, unsafe_allow_html=True)
+
+    st.write("")
 
     # Start interview section
-    st.subheader("🚀 Ready for your next interview?")
-
-    st.write(
-        "Practice your interview skills and receive "
-        "personalized AI feedback."
+    st.markdown(
+        '<div class="section-heading">🚀 Ready for your next challenge?</div>',
+        unsafe_allow_html=True
     )
 
-    if st.button("Start New Interview", use_container_width=True):
-        st.session_state.page = "interview_setup"
-        st.rerun()
+    st.markdown(
+        '<div class="section-description">'
+        'Prepare for your dream job with personalized AI-powered mock interviews.'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    col1, col2 = st.columns([2, 1])
+
+    with col1:
+        if st.button(
+            "＋  Start New Interview",
+            use_container_width=True,
+            type="primary"
+        ):
+            st.session_state.page = "interview_setup"
+            st.rerun()
+
+    with col2:
+        st.caption("Practice. Improve. Succeed.")
 
     st.divider()
 
-    # Recent interview history
-    st.subheader("📋 Recent Interview History")
+    # Recent interviews
+    st.markdown(
+        '<div class="section-heading">📋 Recent Interviews</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="section-description">'
+        'Your latest mock interview sessions and performance.'
+        '</div>',
+        unsafe_allow_html=True
+    )
 
     interviews = get_recent_interviews(user["user_id"])
 
@@ -121,19 +268,52 @@ def show_dashboard(user):
 
             interview_id, role, experience, date, score = interview
 
-            with st.expander(f"{role} - Interview #{interview_id}"):
+            safe_role = html.escape(str(role or "General Interview"))
+            safe_experience = html.escape(str(experience or "Not specified"))
+            safe_date = html.escape(str(date or "Date unavailable"))
 
-                st.write("**Experience:**", experience or "Not specified")
-                st.write("**Date:**", date)
+            with st.container(border=True):
 
-                if score is not None:
-                    st.write("**Score:**", f"{score}/10")
-                else:
-                    st.write("**Score:** Not evaluated yet")
+                left, right = st.columns([3, 1])
+
+                with left:
+                    st.markdown(
+                        f'<div class="interview-role">{safe_role}</div>',
+                        unsafe_allow_html=True
+                    )
+
+                    st.markdown(
+                        f'<div class="interview-detail">'
+                        f'Interview #{interview_id} &nbsp; • &nbsp; '
+                        f'{safe_experience} experience'
+                        f'</div>',
+                        unsafe_allow_html=True
+                    )
+
+                    st.caption(f"📅 {safe_date}")
+
+                with right:
+
+                    if score is not None:
+                        st.markdown(
+                            f'<div class="interview-score">{score}/10</div>',
+                            unsafe_allow_html=True
+                        )
+                        st.markdown(
+                            '<div class="interview-status">Evaluated</div>',
+                            unsafe_allow_html=True
+                        )
+                    else:
+                        st.markdown(
+                            '<div class="interview-status">'
+                            '⏳ Pending evaluation'
+                            '</div>',
+                            unsafe_allow_html=True
+                        )
 
     else:
 
         st.info(
             "You haven't completed any interviews yet. "
-            "Start your first mock interview!"
+            "Start your first mock interview to see your progress here!"
         )
